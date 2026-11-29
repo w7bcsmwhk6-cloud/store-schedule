@@ -221,7 +221,7 @@
     <header>
       <div>
         <h1>店舗スケジュール</h1>
-        <div id="userLabel" class="small"></div>
+        <div id="userLabel" class="small"></div><div class="small">5分ごとに自動更新（編集中は待機）</div>
       </div>
       <div class="row">
         <button id="inspectionListBtn" class="settings-btn">点検リスト</button>
@@ -1981,8 +1981,21 @@ function fleetRenderMonth(){
  $('fleetMonth').querySelectorAll('[data-fleet-car]').forEach(b=>b.addEventListener('click',()=>{openNew();$('eventDate').value=b.dataset.fleetDate;$('endDate').value=b.dataset.fleetDate;$('loanerId').value=b.dataset.fleetCar;$('loanerOnly').checked=true;updateScheduleModeFields();}));
 }
 
+// Read shared records every five minutes without interrupting edits.
+let autoRefreshBusy=false;
+async function refreshSharedSchedules(){
+ if(autoRefreshBusy||document.hidden||appView.classList.contains('hidden')||document.querySelector('dialog[open]'))return;
+ if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
+ autoRefreshBusy=true;
+ try{await loadMasters();await loadMonth();}
+ catch(error){console.error('自動更新に失敗しました。次回の更新時に再試行します。',error);}
+ finally{autoRefreshBusy=false;}
+}
+setInterval(refreshSharedSchedules,5*60*1000);
+
 boot();
 </script>
 </body>
 </html>
+
 
