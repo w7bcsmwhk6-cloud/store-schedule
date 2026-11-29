@@ -79,6 +79,7 @@
     .stat b{font-size:20px;display:block}
     .list{display:flex;flex-direction:column;gap:10px}
     .event{background:#fff;border:1px solid var(--line);border-radius:16px;padding:13px;border-left:6px solid #64748b}
+    .attendanceBtn.arrived{background:#dcfce7;color:#166534;border:1px solid #86efac}.attendanceBtn{min-width:160px}
     .event-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
     .time{font-weight:800;font-size:17px}
     .badge{display:inline-block;padding:4px 8px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:12px;font-weight:700}
@@ -858,11 +859,13 @@ function renderSelectedDay(){
         <button class="ghost editBtn" type="button">編集</button>
       </div>
       <div class="meta">${meta||'詳細なし'}</div>
+      ${!dayOff?'<div class="row" style="margin-top:12px"><button class="attendanceBtn '+(hasArrived(s,selectedDate)?'arrived':'secondary')+'" type="button" aria-pressed="'+hasArrived(s,selectedDate)+'">'+(hasArrived(s,selectedDate)?'✓ 来店済み（取り消す）':'来店済みにする')+'</button></div>':''}
     </article>`;
   }).join('');
 
   document.querySelectorAll('.event').forEach(el=>{
     el.querySelector('.editBtn').addEventListener('click',()=>openEdit(el.dataset.id));
+    el.querySelector('.attendanceBtn')?.addEventListener('click',e=>{e.stopPropagation();toggleAttendance(el.dataset.id,selectedDate,e.currentTarget);});
   });
 }
 
@@ -1677,7 +1680,7 @@ function payload(){
     customer_phone:(leave||storeClosed) ? null : nullable($('customerPhone').value.trim()),
     vehicle_id:(leave||storeClosed) ? null : nullable($('vehicleId').value),
     loaner_id:(leave||storeClosed) ? null : nullable($('loanerId').value),
-    memo:fleetPack(nullable($('memo').value.trim()),(leave||storeClosed||!$('loanerId').value)?null:fleetRead())
+    memo:fleetPack(nullable($('memo').value.trim()),(leave||storeClosed)?null:fleetRead(!!$('loanerId').value))
   };
 }
 function rangeDT(p){
@@ -1967,12 +1970,12 @@ sb.auth.onAuthStateChange((_event,session)=>{ if(!session) showLogin(); });
 // Optional loaner details share the schedule row; no separate booking is created.
 const fleetKeys=['Out','Return','KmOut','KmIn','FuelOut','FuelIn','StaffOut','StaffIn','Damage'];
 function fleetDecode(row){
- const r={...row};const m=String(r.memo||'').match(/\n?\[FD1:([A-Za-z0-9+/=]+)\]$/);
+ const r={...row,_rawMemo:row.memo};const m=String(r.memo||'').match(/\n?\[FD1:([A-Za-z0-9+/=]+)\]$/);
  if(m){try{const f=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1]),c=>c.charCodeAt(0))));if(f&&f.v===1){r._fleet=f;r.memo=r.memo.slice(0,m.index)||null;}}catch{}}
  return r;
 }
 function fleetPack(memo,f){if(!f||!Object.values(f).some(Boolean))return memo;const json=JSON.stringify({v:1,...f});const code=btoa(Array.from(new TextEncoder().encode(json),c=>String.fromCharCode(c)).join(''));return (memo||'')+'\n[FD1:'+code+']';}
-function fleetRead(){return Object.fromEntries(fleetKeys.map(k=>[k,$('fleet'+k).value.trim()]));}
+function fleetRead(includeLoaner=true){const row=monthSchedules.find(s=>String(s.id)===String($('scheduleId').value));const attendance=row?._fleet?.attendance;return {...(attendance?{attendance}:{}),...(includeLoaner?Object.fromEntries(fleetKeys.map(k=>[k,$('fleet'+k).value.trim()])):{})};}
 function fleetFill(f={}){fleetKeys.forEach(k=>$('fleet'+k).value=f?.[k]||'');}
 function fleetRange(s){const r=rangeDT(s),f=s._fleet;if(f?.Out&&!f.Return&&s.end_date<localDateISO())r.end=localDateISO()+'T23:59';if(f?.Return)r.end=f.Return;return r;}
 function fleetUses(s,date){const r=fleetRange(s);return r.start<date+'T23:59:59'&&r.end>=date+'T00:00';}
@@ -1991,7 +1994,7 @@ function fleetRenderMonth(){
 // Read shared records every five minutes without interrupting edits.
 let autoRefreshBusy=false;
 async function refreshSharedSchedules(){
- if(autoRefreshBusy||document.hidden||appView.classList.contains('hidden')||document.querySelector('dialog[open]'))return;
+ if(attendanceBusy||autoRefreshBusy||document.hidden||appView.classList.contains('hidden')||document.querySelector('dialog[open]'))return;
  if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
  autoRefreshBusy=true;
  try{await loadMasters();await loadMonth();}
@@ -2014,10 +2017,35 @@ function summarizeVisits(rows,date,typeName,isDayOff){
  return counts;
 }
 
+let attendanceBusy=false;
+function hasArrived(row,date){return row._fleet?.attendance?.[date]===true;}
+function attendanceData(row,date,arrived){
+ const f={...(row._fleet||{})},attendance={...(f.attendance||{})};
+ if(arrived)attendance[date]=true;else delete attendance[date];
+ if(Object.keys(attendance).length)f.attendance=attendance;else delete f.attendance;
+ delete f.v;return f;
+}
+async function toggleAttendance(id,date,button){
+ if(attendanceBusy)return;
+ const row=monthSchedules.find(s=>String(s.id)===String(id));if(!row)return;
+ attendanceBusy=true;button.disabled=true;button.textContent='保存中…';
+ try{
+  const memo=fleetPack(row.memo,attendanceData(row,date,!hasArrived(row,date)));
+  let q=sb.from('schedules').update({memo}).eq('id',id);
+  q=row._rawMemo==null?q.is('memo',null):q.eq('memo',row._rawMemo);
+  const result=await q.select('id');
+  if(result.error)throw result.error;
+  if(!result.data?.length){alert('他のスタッフが更新しました。最新の状態を読み込んだので、もう一度確認してください。');}
+  await loadMonth();
+ }catch(error){alert('来店状況を保存できませんでした：'+(error.message||error));renderSelectedDay();}
+ finally{attendanceBusy=false;}
+}
+
 boot();
 </script>
 </body>
 </html>
+
 
 
 
