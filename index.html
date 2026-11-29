@@ -288,7 +288,7 @@
       <div class="row" style="margin-bottom:10px">
         <strong class="grow" id="loanerDateTitle">代車状況</strong>
       </div>
-      <div id="loanerList" class="loaner-grid"></div>
+      <p class="small">同じ予定で予約・貸出・返却を管理します。表の空欄を押すと予約、色付きの枠を押すと詳細を編集できます。</p><div id="fleetMonth" style="overflow:auto;margin:16px 0"></div><div id="loanerList" class="loaner-grid"></div>
     </section>
 
     <section id="timelineView" class="card hidden">
@@ -496,7 +496,7 @@
     </div>
 
     <div class="field"><label>メモ</label><textarea id="memo" placeholder="任意"></textarea></div>
-    <div id="repeatFields" class="repeat-row">
+    <fieldset id="fleetFields" style="margin:16px 0;border:1px solid #cbd5e1;border-radius:12px;padding:16px"><legend>代車の貸出・返却記録</legend><p class="small">代車を選択すると、この予定と一緒に保存されます。予定の終了日が返却予定日です。</p><div class="form-grid"><div class="field"><label for="fleetOut">貸出確認日</label><input id="fleetOut" type="date"></div><div class="field"><label for="fleetReturn">返却確認日時</label><input id="fleetReturn" type="datetime-local"></div><div class="field"><label for="fleetKmOut">貸出時 km</label><input id="fleetKmOut" type="number" min="0"></div><div class="field"><label for="fleetKmIn">返却時 km</label><input id="fleetKmIn" type="number" min="0"></div><div class="field"><label for="fleetFuelOut">貸出時 充電・燃料（%）</label><input id="fleetFuelOut" type="number" min="0" max="100"></div><div class="field"><label for="fleetFuelIn">返却時 充電・燃料（%）</label><input id="fleetFuelIn" type="number" min="0" max="100"></div><div class="field"><label for="fleetStaffOut">貸出確認者</label><input id="fleetStaffOut" maxlength="100"></div><div class="field"><label for="fleetStaffIn">返却確認者</label><input id="fleetStaffIn" maxlength="100"></div></div><div class="field"><label for="fleetDamage">傷・車両状態の確認</label><textarea id="fleetDamage" maxlength="2000"></textarea></div></fieldset><div id="repeatFields" class="repeat-row">
       <div class="field"><label>繰り返し</label><select id="repeatType">
         <option value="none">なし</option><option value="weekly">毎週</option><option value="monthly">毎月</option>
       </select></div>
@@ -691,14 +691,14 @@ async function loadMonth(){
   const {data,error}=await sb.from('schedules')
     .select('*')
     .lte('event_date',end)
-    .gte('end_date',start)
+    .or(`end_date.gte.${start},memo.like.*[FD1:*`)
     .order('event_date',{ascending:true})
     .order('start_time',{ascending:true});
   if(error){
     monthSchedules=[];
     $('scheduleList').innerHTML=`<div class="empty error">読み込みエラー<br>${esc(error.message)}</div>`;
   } else {
-    monthSchedules=data||[];
+    monthSchedules=(data||[]).map(fleetDecode);
   }
   renderCalendar();
   renderSelectedDay();
@@ -925,7 +925,8 @@ function renderStaffView(){
 }
 
 function renderLoanerView(){
-  const schedules=selectedSchedules();
+  fleetRenderMonth();
+  const schedules=monthSchedules.filter(s=>s.loaner_id&&fleetUses(s,selectedDate));
   $('loanerDateTitle').textContent=selectedDate.replaceAll('-','/')+' 代車状況';
   if(!masters.loaners.length){
     $('loanerList').innerHTML='<div class="empty">代車が登録されていません</div>';
@@ -1264,7 +1265,7 @@ function openNew(){
   $('allDay').checked=false; $('loanerOnly').checked=false;
   $('startTime').value=''; $('endTime').value=''; $('memberId').value=''; $('eventTypeId').value='';
   $('customerId').value=''; $('customerName').value=''; $('customerPhone').value=''; $('selectedCustomerInfo').textContent=''; $('repeatType').value='none'; $('repeatCount').value='2'; $('repeatFields').classList.remove('hidden'); $('vehicleId').value=''; $('loanerId').value=''; $('memo').value='';
-  $('deleteBtn').classList.add('hidden'); $('duplicateBtn').classList.add('hidden'); $('dateMoveBtns').classList.add('hidden'); $('formStatus').textContent=''; $('customerHistory').classList.add('hidden');
+  fleetFill(); $('deleteBtn').classList.add('hidden'); $('duplicateBtn').classList.add('hidden'); $('dateMoveBtns').classList.add('hidden'); $('formStatus').textContent=''; $('customerHistory').classList.add('hidden');
   updateDayOffFields();
   dialog.showModal();
 }
@@ -1275,14 +1276,14 @@ function openEdit(id){
   $('allDay').checked=!!s.all_day; $('loanerOnly').checked=!!s.loaner_only;
   $('startTime').value=timeText(s.start_time); $('endTime').value=timeText(s.end_time);
   $('memberId').value=s.member_id??''; $('eventTypeId').value=s.event_type_id??'';
-  $('customerId').value=s.customer_id??''; $('customerName').value=s.customer_name??''; $('customerPhone').value=s.customer_phone??''; updateSelectedCustomerInfo(); $('repeatType').value='none'; $('repeatFields').classList.add('hidden'); $('vehicleId').value=s.vehicle_id??''; $('loanerId').value=s.loaner_id??''; $('memo').value=s.memo??'';
+  $('customerId').value=s.customer_id??''; $('customerName').value=s.customer_name??''; $('customerPhone').value=s.customer_phone??''; updateSelectedCustomerInfo(); $('repeatType').value='none'; $('repeatFields').classList.add('hidden'); $('vehicleId').value=s.vehicle_id??''; $('loanerId').value=s.loaner_id??''; $('memo').value=s.memo??'';fleetFill(s._fleet);
   $('deleteBtn').classList.remove('hidden'); $('duplicateBtn').classList.remove('hidden'); $('dateMoveBtns').classList.remove('hidden'); $('formStatus').textContent='';
   updateDayOffFields();
   dialog.showModal();
 }
 async function duplicateSchedule(){
   const id=$('scheduleId').value, s=monthSchedules.find(x=>String(x.id)===String(id)); if(!s)return;
-  $('scheduleId').value=''; $('dialogTitle').textContent='予定を複製';
+  $('scheduleId').value=''; fleetFill(); $('dialogTitle').textContent='予定を複製';
   $('deleteBtn').classList.add('hidden');$('duplicateBtn').classList.add('hidden');$('dateMoveBtns').classList.add('hidden');
   $('formStatus').textContent='内容を確認して「保存」を押してください。';
 }
@@ -1669,7 +1670,7 @@ function payload(){
     customer_phone:(leave||storeClosed) ? null : nullable($('customerPhone').value.trim()),
     vehicle_id:(leave||storeClosed) ? null : nullable($('vehicleId').value),
     loaner_id:(leave||storeClosed) ? null : nullable($('loanerId').value),
-    memo:nullable($('memo').value.trim())
+    memo:fleetPack(nullable($('memo').value.trim()),(leave||storeClosed||!$('loanerId').value)?null:fleetRead())
   };
 }
 function rangeDT(p){
@@ -1683,15 +1684,16 @@ function overlaps(a,b){ return a.start < b.end && a.end > b.start; }
 async function hasLoanerConflict(p,id){
   if(!p.loaner_id || !p.event_date) return null;
   const {data,error}=await sb.from('schedules')
-    .select('id,event_date,end_date,start_time,end_time,all_day,loaner_id')
+    .select('id,event_date,end_date,start_time,end_time,all_day,loaner_id,memo')
     .eq('loaner_id',p.loaner_id)
     .lte('event_date',p.end_date||p.event_date)
-    .gte('end_date',p.event_date);
+    .or(`end_date.gte.${p.event_date},memo.like.*[FD1:*`);
   if(error)return {error};
-  const nr=rangeDT(p);
-  const conflict=(data||[]).find(s=>{
+  const nr=fleetRange(fleetDecode(p));
+  const conflict=(data||[]).find(raw=>{
+    const s=fleetDecode(raw);
     if(id&&String(s.id)===String(id))return false;
-    return overlaps(nr,rangeDT(s));
+    return overlaps(nr,fleetRange(s));
   });
   return {conflict};
 }
@@ -1738,6 +1740,7 @@ async function saveSchedule(ev){
 
   const id=$('scheduleId').value;
   const p=payload();
+  const fleetError=fleetValidate(p);if(fleetError){$('formStatus').className='status error';$('formStatus').textContent=fleetError;return;}
   const dayOff=isDayOffType(p.event_type_id);
   const storeClosed=isStoreClosedType(p.event_type_id);
   const loanerOnly=!!p.loaner_only;
@@ -1845,6 +1848,7 @@ async function saveSchedule(ev){
   $('formStatus').textContent='保存中…';
 
   let res;
+  if(!id&&$('repeatType').value!=='none'&&Object.values(fleetRead()).some(Boolean)){ $('saveBtn').disabled=false;$('formStatus').textContent='貸出・返却記録のある予定は繰り返し登録できません。通常の予約として登録してください。';return;}
   if(id){
     res=await sb.from('schedules').update(p).eq('id',id);
   }else if($('repeatType').value!=='none'){
@@ -1953,7 +1957,32 @@ document.querySelectorAll('.tab').forEach(tab=>{
 });
 
 sb.auth.onAuthStateChange((_event,session)=>{ if(!session) showLogin(); });
+// Optional loaner details share the schedule row; no separate booking is created.
+const fleetKeys=['Out','Return','KmOut','KmIn','FuelOut','FuelIn','StaffOut','StaffIn','Damage'];
+function fleetDecode(row){
+ const r={...row};const m=String(r.memo||'').match(/\n?\[FD1:([A-Za-z0-9+/=]+)\]$/);
+ if(m){try{const f=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1]),c=>c.charCodeAt(0))));if(f&&f.v===1){r._fleet=f;r.memo=r.memo.slice(0,m.index)||null;}}catch{}}
+ return r;
+}
+function fleetPack(memo,f){if(!f||!Object.values(f).some(Boolean))return memo;const json=JSON.stringify({v:1,...f});const code=btoa(Array.from(new TextEncoder().encode(json),c=>String.fromCharCode(c)).join(''));return (memo||'')+'\n[FD1:'+code+']';}
+function fleetRead(){return Object.fromEntries(fleetKeys.map(k=>[k,$('fleet'+k).value.trim()]));}
+function fleetFill(f={}){fleetKeys.forEach(k=>$('fleet'+k).value=f?.[k]||'');}
+function fleetRange(s){const r=rangeDT(s),f=s._fleet;if(f?.Out&&!f.Return&&s.end_date<localDateISO())r.end=localDateISO()+'T23:59';if(f?.Return)r.end=f.Return;return r;}
+function fleetUses(s,date){const r=fleetRange(s);return r.start<date+'T23:59:59'&&r.end>=date+'T00:00';}
+function fleetStatus(s){const f=s._fleet;if(f?.Return)return '返却済';if(f?.Out)return s.end_date<localDateISO()?'返却超過':'貸出中';return '予約';}
+function fleetValidate(p){if(!p.loaner_id)return '';const f=fleetRead();if(f.Return&&!f.Out)return '返却記録には貸出確認日を入力してください。';if(f.Out&&f.Out<p.event_date)return '貸出確認日は予約開始日以降にしてください。';if(f.Out&&f.Out>localDateISO())return '貸出確認日に未来の日付は指定できません。';if(f.Return&&(f.Return<(f.Out||p.event_date)+'T00:00'||f.Return>localDateISO()+'T23:59'))return '返却日時は貸出日以降、今日以前にしてください。';if(f.KmOut&&f.KmIn&&Number(f.KmIn)<Number(f.KmOut))return '返却時の走行距離が貸出時を下回っています。';for(const k of ['KmOut','KmIn','FuelOut','FuelIn'])if(f[k]&&(!Number.isFinite(Number(f[k]))||Number(f[k])<0||k.startsWith('Fuel')&&Number(f[k])>100))return '走行距離・充電残量の値を確認してください。';return '';}
+function fleetRenderMonth(){
+ const y=visibleMonth.getFullYear(),m=visibleMonth.getMonth(),days=new Date(y,m+1,0).getDate();
+ const dates=Array.from({length:days},(_,i)=>isoFromParts(y,m+1,i+1));const palette={'予約':'#dbeafe','貸出中':'#ffedd5','返却超過':'#fee2e2','返却済':'#dcfce7'};
+ let html='<div style="margin-bottom:8px">月間貸出表　<span style="color:#1d4ed8">予約</span> / <span style="color:#9a3412">貸出中</span> / <span style="color:#b91c1c">返却超過</span> / <span style="color:#15803d">返却済</span></div><table style="border-collapse:collapse;min-width:100%;font-size:14px"><thead><tr><th style="min-width:140px">代車</th>'+dates.map((d,i)=>'<th style="min-width:28px;padding:6px">'+(i+1)+'</th>').join('')+'</tr></thead><tbody>';
+ for(const car of masters.loaners){html+='<tr><th style="position:sticky;left:0;background:white;padding:10px;z-index:1">'+esc(labelOf(car))+'</th>';for(const date of dates){const items=monthSchedules.filter(s=>String(s.loaner_id)===String(car.id)&&fleetUses(s,date));html+='<td style="border:1px solid #e2e8f0;padding:2px">'+(items.length?items.map(s=>'<button type="button" data-fleet-id="'+esc(s.id)+'" title="'+esc((s.customer_name||'予約')+' / '+fleetStatus(s))+'" style="display:block;width:100%;padding:8px 2px;color:#0f172a;background:'+palette[fleetStatus(s)]+'">'+esc((s.customer_name||fleetStatus(s)).slice(0,2))+'</button>').join(''):'<button type="button" data-fleet-car="'+esc(car.id)+'" data-fleet-date="'+date+'" aria-label="'+esc(labelOf(car)+' '+date+' 予約追加')+'" style="width:100%;padding:8px 2px;background:transparent;color:#64748b">＋</button>')+'</td>';}html+='</tr>';}
+ $('fleetMonth').innerHTML=html+'</tbody></table>';
+ $('fleetMonth').querySelectorAll('[data-fleet-id]').forEach(b=>b.addEventListener('click',()=>openEdit(b.dataset.fleetId)));
+ $('fleetMonth').querySelectorAll('[data-fleet-car]').forEach(b=>b.addEventListener('click',()=>{openNew();$('eventDate').value=b.dataset.fleetDate;$('endDate').value=b.dataset.fleetDate;$('loanerId').value=b.dataset.fleetCar;$('loanerOnly').checked=true;updateScheduleModeFields();}));
+}
+
 boot();
 </script>
 </body>
 </html>
+
