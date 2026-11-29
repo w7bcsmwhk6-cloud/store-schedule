@@ -71,6 +71,9 @@
     .day.selected .dayoff-chip{background:rgba(255,255,255,.2);color:#fff}
 
 
+    .visit-total{grid-column:1/-1;background:#0f172a!important;color:#fff;border:0!important;padding:20px!important}
+    .visit-total>span:first-child{font-size:18px;font-weight:700}.visit-total>div{display:flex;gap:10px;align-items:baseline}.stats .visit-total b{font-size:52px;line-height:1.2}.visit-total .small{color:#cbd5e1}
+    .visit-details{grid-column:1/-1}.visit-breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin-top:12px}.visit-item{padding:12px;background:#eff6ff;border-radius:10px}.visit-item span{display:block;font-size:14px}.stats .visit-item b{font-size:26px;color:#1d4ed8}.visit-details p{line-height:1.6;margin-bottom:0}
     .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
     .stat{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px}
     .stat b{font-size:20px;display:block}
@@ -247,9 +250,9 @@
       <div id="calendar" class="calendar"></div>
     </section>
 
-    <section class="stats">
+    <section class="stats" aria-label="選択日の来店予定"><div class="stat visit-total"><span>総来店予定件数</span><div><b id="visitTotal">0</b><span>件</span></div><span class="small" id="visitDate"></span></div><div class="stat visit-details"><strong>来店予定の内訳</strong><div id="visitBreakdown" class="visit-breakdown"></div><p class="small">開始日の予定を1件として集計。同じお客様の複数予定は別々に数えます。代車のみ・公休・店休日・車庫／登録は除きます。</p></div>
       <div class="stat selected-summary"><span class="small">選択中の日付</span><b id="selectedDateSummary">-</b></div>
-      <div class="stat"><span class="small">予定</span><b id="countAll">0</b></div>
+      <div class="stat"><span class="small">当日の予定（継続分を含む）</span><b id="countAll">0</b></div>
       <div class="stat"><span class="small">試乗・商談</span><b id="countSales">0</b></div>
       <div class="stat"><span class="small">代車使用</span><b id="countLoaner">0</b></div>
     </section>
@@ -803,6 +806,10 @@ function renderSelectedDay(){
   const normalSchedules=schedules.filter(isNormalSchedule);
   $('countAll').textContent=normalSchedules.length;
 
+  const visits=summarizeVisits(monthSchedules,selectedDate,eventTypeName,isDayOffType);
+  $('visitTotal').textContent=visits.total;
+  $('visitDate').textContent=selectedDate.replaceAll('-','/');
+  $('visitBreakdown').innerHTML=Object.entries({trial:'試乗',sales:'商談',inspection:'点検',vehicleInspection:'車検',delivery:'納車',general:'一般整備',other:'その他'}).map(([key,label])=>'<div class="visit-item"><span>'+label+'</span><b>'+visits[key]+'</b> 件</div>').join('');
   let sales=0, loan=0;
   for(const s of schedules){
     const et=labelOf(findById(masters.event_types,s.event_type_id));
@@ -1993,9 +2000,22 @@ async function refreshSharedSchedules(){
 }
 setInterval(refreshSharedSchedules,5*60*1000);
 
+function summarizeVisits(rows,date,typeName,isDayOff){
+ const counts={total:0,trial:0,sales:0,inspection:0,vehicleInspection:0,delivery:0,general:0,other:0};
+ for(const row of rows){
+  const type=typeName(row.event_type_id);
+  if(row.event_date!==date||row.loaner_only||isDayOff(row.event_type_id)||/車庫|登録/.test(type))continue;
+  counts.total++;
+  const key=type.includes('試乗')?'trial':type.includes('商談')?'sales':type.includes('車検')?'vehicleInspection':type.includes('点検')?'inspection':type.includes('納車')?'delivery':type.includes('一般')?'general':'other';
+  counts[key]++;
+ }
+ return counts;
+}
+
 boot();
 </script>
 </body>
 </html>
+
 
 
