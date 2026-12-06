@@ -663,7 +663,7 @@ async function loadMasters(){
     masters[name]=error?[]:(data||[]);
     if(error) console.error(name,error);
   }
-  await ensureSharedOptions();
+  try{await ensureSharedOptions();}catch(error){console.error(error); $('userLabel').textContent+=' / 選択肢追加エラー：'+error.message;}
   fillSelect('memberId',masters.members,'担当者を選択');
   fillSelect('eventTypeId',masters.event_types,'種類を選択');
   fillSelect('vehicleId',masters.vehicles,'車種なし');
@@ -2054,7 +2054,7 @@ async function ensureSharedOptions(){
   const existing=await sb.from(table).select('*').eq('name',name);
   if(existing.error)throw new Error(name+'の確認に失敗しました：'+existing.error.message);
   if(existing.data?.length){masters[table].push(...existing.data);continue;}
-  const created=await sb.from(table).insert({name}).select('*');
+  const created=await sb.from(table).insert(table==='event_types'?{name,color:'#64748b'}:{name}).select('*');
   if(created.error)throw new Error(name+'の追加に失敗しました：'+created.error.message);
   masters[table].push(...(created.data||[]));
  }
