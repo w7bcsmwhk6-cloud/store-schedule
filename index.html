@@ -111,7 +111,7 @@
     .timeline-staff b{display:block;font-size:15px}
     .timeline-staff .small{margin-top:4px}
     .timeline-track{position:relative;min-height:84px;background:
-      repeating-linear-gradient(to right,#fff 0,#fff calc(6.25% - 1px),#edf0f4 calc(6.25% - 1px),#edf0f4 6.25%)}
+      repeating-linear-gradient(to right,#fff 0,#fff calc(5.55556% - 1px),#edf0f4 calc(5.55556% - 1px),#edf0f4 5.55556%)}
     .timeline-event{position:absolute;top:10px;min-height:62px;border:1px solid;border-radius:9px;padding:7px 8px;font-size:11px;line-height:1.35;overflow:hidden;cursor:grab;background:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
     .timeline-event.dragging{cursor:grabbing;z-index:5;box-shadow:0 7px 20px rgba(17,24,39,.22);opacity:.94}
     .timeline-drag-note{font-size:11px;color:#6b7280;margin:-2px 0 10px}
@@ -251,7 +251,7 @@
       <div id="calendar" class="calendar"></div>
     </section>
 
-    <section class="stats" aria-label="選択日の来店予定"><div class="stat visit-total"><span>総来店予定件数</span><div><b id="visitTotal">0</b><span>件</span></div><span class="small" id="visitDate"></span></div><div class="stat visit-details"><strong>来店予定の内訳</strong><div id="visitBreakdown" class="visit-breakdown"></div><p class="small">1日完結の予定は当日、長期の貸出・預かりは開始日と返却／終了日に各1件として集計。同じお客様の複数予定は別々に数えます。代車のみの単日予約・公休・店休日・車庫／登録は除きます。</p></div>
+    <section class="stats" aria-label="選択日の来店予定"><div class="stat visit-total"><span>総来店予定件数</span><div><b id="visitTotal">0</b><span>件</span></div><span class="small" id="visitDate"></span></div><div class="stat visit-details"><strong>来店予定の内訳</strong><div id="visitBreakdown" class="visit-breakdown"></div><p class="small">1日完結の予定は当日、長期の貸出・預かりは開始日と返却／終了日に各1件として集計。同じお客様の複数予定は別々に数えます。代車のみの単日予約・公休・店休日・車庫／登録・会議・勉強会は除きます。</p></div>
       <div class="stat selected-summary"><span class="small">選択中の日付</span><b id="selectedDateSummary">-</b></div>
       <div class="stat"><span class="small">当日の予定（継続分を含む）</span><b id="countAll">0</b></div>
       <div class="stat"><span class="small">試乗・商談</span><b id="countSales">0</b></div>
@@ -306,7 +306,7 @@
         <button id="timelineVehicleBtn" type="button">車両</button>
         <button id="printDayBtn" type="button" class="ghost">印刷/PDF</button>
       </div>
-      <div class="small" style="margin-bottom:4px">10:00〜18:00・30分刻み（横にスクロールできます）</div>
+      <div class="small" style="margin-bottom:4px">10:00〜19:00・30分刻み（横にスクロールできます）</div>
       <div class="timeline-drag-note">予定をドラッグして時間・担当を変更。右端をドラッグすると長さを変更できます。</div>
       <div id="timelineTable" class="timeline-wrap"></div>
     </section>
@@ -555,9 +555,9 @@ function isoFromParts(y,m,d){ return `${y}-${String(m).padStart(2,'0')}-${String
 
 function fillTimeSelects(){
   const options=[];
-  for(let h=10; h<=18; h++){
+  for(let h=10; h<=19; h++){
     for(const m of [0,30]){
-      if(h===18 && m===30) continue;
+      if(h===19 && m===30) continue;
       const value=`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
       options.push(`<option value="${value}">${value}</option>`);
     }
@@ -663,6 +663,7 @@ async function loadMasters(){
     masters[name]=error?[]:(data||[]);
     if(error) console.error(name,error);
   }
+  await ensureSharedOptions();
   fillSelect('memberId',masters.members,'担当者を選択');
   fillSelect('eventTypeId',masters.event_types,'種類を選択');
   fillSelect('vehicleId',masters.vehicles,'車種なし');
@@ -859,7 +860,7 @@ function renderSelectedDay(){
         <button class="ghost editBtn" type="button">編集</button>
       </div>
       <div class="meta">${meta||'詳細なし'}</div>
-      ${!dayOff?'<div class="row" style="margin-top:12px"><button class="attendanceBtn '+(hasArrived(s,selectedDate)?'arrived':'secondary')+'" type="button" aria-pressed="'+hasArrived(s,selectedDate)+'">'+(hasArrived(s,selectedDate)?'✓ 来店済み（取り消す）':'来店済みにする')+'</button></div>':''}
+      ${!dayOff&&!isInternalEvent(s.event_type_id)?'<div class="row" style="margin-top:12px"><button class="attendanceBtn '+(hasArrived(s,selectedDate)?'arrived':'secondary')+'" type="button" aria-pressed="'+hasArrived(s,selectedDate)+'">'+(hasArrived(s,selectedDate)?'✓ 来店済み（取り消す）':'来店済みにする')+'</button></div>':''}
     </article>`;
   }).join('');
 
@@ -879,9 +880,9 @@ function renderStaffView(){
     return;
   }
 
-  $('staffList').innerHTML=masters.members.map(member=>{
+  $('staffList').innerHTML=masters.members.filter(member=>!isAllMember(member.id)).map(member=>{
     const items=schedules
-      .filter(s=>String(s.member_id)===String(member.id))
+      .filter(s=>memberMatches(s.member_id,member.id))
       .sort((a,b)=>String(a.start_time||'00:00').localeCompare(String(b.start_time||'00:00')));
 
     const dayOffs=items.filter(s=>isDayOffType(s.event_type_id));
@@ -1004,7 +1005,7 @@ function minutesFromOpen(v){
 function nextHalfHour(time){
   const [h,m]=time.split(':').map(Number);
   let total=h*60+m+30;
-  if(total>1080) total=1080;
+  if(total>1140) total=1140;
   return `${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`;
 }
 
@@ -1022,17 +1023,17 @@ function renderTimelineView(){
   $('timelineLoanerBtn').classList.toggle('active',timelineMode==='loaner');
   $('timelineVehicleBtn').classList.toggle('active',timelineMode==='vehicle');
 
-  const resources=timelineMode==='people' ? masters.members : timelineMode==='loaner' ? masters.loaners : masters.vehicles;
+  const resources=timelineMode==='people' ? masters.members.filter(member=>!isAllMember(member.id)) : timelineMode==='loaner' ? masters.loaners : masters.vehicles;
   if(!resources.length){
     $('timelineTable').innerHTML=`<div class="empty">${timelineMode==='people'?'スタッフ':timelineMode==='loaner'?'代車':'車両'}が登録されていません</div>`;
     return;
   }
 
   const marks=[];
-  for(let i=0;i<=16;i++){
+  for(let i=0;i<=18;i++){
     const total=600+i*30, h=Math.floor(total/60), m=total%60;
     const label=`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
-    marks.push(`<span class="timeline-mark" style="left:${(i/16)*100}%">${label}</span>`);
+    marks.push(`<span class="timeline-mark" style="left:${(i/18)*100}%">${label}</span>`);
   }
 
   let html=`<div class="timeline"><div class="timeline-head">
@@ -1041,7 +1042,7 @@ function renderTimelineView(){
 
   resources.forEach(resource=>{
     let items=schedules.filter(s=>timelineMode==='people'
-      ? String(s.member_id)===String(resource.id)
+      ? memberMatches(s.member_id,resource.id)
       : timelineMode==='loaner' ? String(s.loaner_id)===String(resource.id)
       : String(s.vehicle_id)===String(resource.id))
       .sort((a,b)=>String(a.start_time||'00:00').localeCompare(String(b.start_time||'00:00')));
@@ -1062,10 +1063,10 @@ function renderTimelineView(){
         const vehicle=findById(masters.vehicles,s.vehicle_id);
         const member=findById(masters.members,s.member_id);
         const eff=effectiveTimes(s,selectedDate);
-        const start=Math.max(0,Math.min(480,minutesFromOpen(eff.start)));
+        const start=Math.max(0,Math.min(540,minutesFromOpen(eff.start)));
         const endRaw=eff.end?minutesFromOpen(eff.end):start+30;
-        const end=Math.max(start+30,Math.min(480,endRaw));
-        const left=(start/480)*100, width=Math.max(6.25,((end-start)/480)*100), c=colorOf(et);
+        const end=Math.max(start+30,Math.min(540,endRaw));
+        const left=(start/540)*100, width=Math.max(5.55556,((end-start)/540)*100), c=colorOf(et);
         return `<div class="timeline-event" data-id="${esc(s.id)}" style="left:${left}%;width:${width}%;border-color:${esc(c)};background:${esc(c)}18;color:#111827">
           <b>${s.all_day?'':esc(effectiveTimes(s,selectedDate).start)+' - '+esc(effectiveTimes(s,selectedDate).end)}</b>
           <div>${esc(labelOf(et,'予定'))}${timelineMode==='loaner'&&member?' / '+esc(labelOf(member)):vehicle?' / '+esc(labelOf(vehicle)):''}</div>
@@ -1084,7 +1085,7 @@ function renderTimelineView(){
   const conflictOnTarget=(schedule,targetId,newStart,newEnd)=>{
     return schedules.some(s=>{
       if(String(s.id)===String(schedule.id) || isDayOffType(s.event_type_id)) return false;
-      const same=timelineMode==='people' ? String(s.member_id)===String(targetId) : timelineMode==='loaner' ? String(s.loaner_id)===String(targetId) : String(s.vehicle_id)===String(targetId);
+      const same=timelineMode==='people' ? memberMatches(s.member_id,targetId) : timelineMode==='loaner' ? String(s.loaner_id)===String(targetId) : String(s.vehicle_id)===String(targetId);
       if(!same) return false;
       return newStart < timeText(s.end_time||'23:59') && newEnd > timeText(s.start_time||'00:00');
     });
@@ -1096,7 +1097,7 @@ function renderTimelineView(){
       if(e.button!==undefined&&e.button!==0) return;
       const schedule=monthSchedules.find(s=>String(s.id)===String(el.dataset.id));
       const track=el.closest('.timeline-track');
-      if(!schedule||!track) return;
+      if(!schedule||!track||isAllMember(schedule.member_id)) return;
       const start=minutesFromOpen(schedule.start_time);
       const end=Math.max(start+30,minutesFromOpen(schedule.end_time));
       drag={pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,startMinutes:start,duration:end-start,
@@ -1113,14 +1114,14 @@ function renderTimelineView(){
       e.preventDefault();
 
       if(drag.resizing){
-        let duration=Math.round((drag.duration+(dx/drag.trackWidth)*480)/30)*30;
-        duration=Math.max(30,Math.min(480-drag.startMinutes,duration));
+        let duration=Math.round((drag.duration+(dx/drag.trackWidth)*540)/30)*30;
+        duration=Math.max(30,Math.min(540-drag.startMinutes,duration));
         drag.newDuration=duration;
-        el.style.width=`${(duration/480)*100}%`;
+        el.style.width=`${(duration/540)*100}%`;
       }else{
-        let snapped=Math.round((drag.startMinutes+(dx/drag.trackWidth)*480)/30)*30;
-        snapped=Math.max(0,Math.min(480-drag.duration,snapped));
-        drag.newStart=snapped; el.style.left=`${(snapped/480)*100}%`;
+        let snapped=Math.round((drag.startMinutes+(dx/drag.trackWidth)*540)/30)*30;
+        snapped=Math.max(0,Math.min(540-drag.duration,snapped));
+        drag.newStart=snapped; el.style.left=`${(snapped/540)*100}%`;
         const hit=document.elementFromPoint(e.clientX,e.clientY), target=hit?hit.closest('.timeline-track'):null;
         if(target&&target.dataset.resourceId) drag.newResourceId=String(target.dataset.resourceId);
       }
@@ -1177,7 +1178,7 @@ function renderTimelineView(){
   $('timelineTable').querySelectorAll('.timeline-track').forEach(track=>track.addEventListener('click',e=>{
     if(e.target.closest('[data-id]'))return;
     const rect=track.getBoundingClientRect(), x=Math.max(0,Math.min(rect.width,e.clientX-rect.left));
-    const slot=Math.min(450,Math.floor(((x/rect.width)*480)/30)*30), total=600+slot;
+    const slot=Math.min(510,Math.floor(((x/rect.width)*540)/30)*30), total=600+slot;
     const start=`${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`;
     if(timelineMode==='people') openNewAt(track.dataset.resourceId,start);
     else {openNew(); if(timelineMode==='loaner')$('loanerId').value=track.dataset.resourceId;else $('vehicleId').value=track.dataset.resourceId;$('startTime').value=start;$('endTime').value=nextHalfHour(start)}
@@ -1405,10 +1406,10 @@ function updateAvailability(){
   if(!date){box.textContent='';return}
   const items=monthSchedules.filter(s=>s.event_date===date && isNormalSchedule(s));
   const free=[];
-  for(let total=600;total<1080;total+=30){
+  for(let total=600;total<1140;total+=30){
     const st=`${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`;
     const en=`${String(Math.floor((total+30)/60)).padStart(2,'0')}:${String((total+30)%60).padStart(2,'0')}`;
-    const busy=items.some(s=>(member&&String(s.member_id)===String(member)||loaner&&String(s.loaner_id)===String(loaner)) && st<timeText(s.end_time||'23:59')&&en>timeText(s.start_time));
+    const busy=items.some(s=>(member&&memberMatches(s.member_id,member)||loaner&&String(s.loaner_id)===String(loaner)) && st<timeText(s.end_time||'23:59')&&en>timeText(s.start_time));
     if(!busy)free.push(st);
   }
   box.textContent=(member||loaner)?`空き30分枠：${free.join('、')||'なし'}`:'';
@@ -1728,11 +1729,13 @@ async function hasVehicleConflict(p,id){
 
 async function hasMemberConflict(p,id){
   if(!p.member_id || !p.event_date) return null;
-  const {data,error}=await sb.from('schedules')
+  let query=sb.from('schedules')
     .select('id,event_date,end_date,start_time,end_time,all_day,member_id,event_type_id,customer_name')
-    .eq('member_id',p.member_id)
     .lte('event_date',p.end_date||p.event_date)
     .gte('end_date',p.event_date);
+  const all=masters.members.find(row=>isAllMember(row.id));
+  query=isAllMember(p.member_id)?query.not('member_id','is',null):query.in('member_id',all?[p.member_id,all.id]:[p.member_id]);
+  const {data,error}=await query;
   if(error)return {error};
   const nr=rangeDT(p);
   const conflict=(data||[]).find(s=>{
@@ -2009,7 +2012,7 @@ function summarizeVisits(rows,date,typeName,isDayOff){
   const type=typeName(row.event_type_id);
   const multi=(row.end_date||row.event_date)!==row.event_date;
   const onVisitDay=date===row.event_date||(multi&&date===row.end_date);
-  if(!onVisitDay||(row.loaner_only&&!multi)||isDayOff(row.event_type_id)||/車庫|登録/.test(type))continue;
+  if(!onVisitDay||(row.loaner_only&&!multi)||isDayOff(row.event_type_id)||/車庫|登録/.test(type)||['会議','勉強会'].includes(type))continue;
   counts.total++;
   const key=row.loaner_only?(date===row.event_date?'loanerOut':'loanerReturn'):type.includes('試乗')?'trial':type.includes('商談')?'sales':type.includes('車検')?'vehicleInspection':type.includes('点検')?'inspection':type.includes('納車')?'delivery':type.includes('一般')?'general':'other';
   counts[key]++;
@@ -2041,10 +2044,27 @@ async function toggleAttendance(id,date,button){
  finally{attendanceBusy=false;}
 }
 
+function isInternalEvent(id){return ['会議','勉強会'].includes(eventTypeName(id));}
+function isAllMember(id){return labelOf(findById(masters.members,id)).trim()==='全員';}
+function memberMatches(scheduleId,memberId){return String(scheduleId)===String(memberId)||isAllMember(scheduleId)||isAllMember(memberId);}
+async function ensureSharedOptions(){
+ for(const [table,name] of [['members','全員'],['event_types','会議'],['event_types','勉強会']]){
+  if(masters[table].some(row=>labelOf(row).trim()===name))continue;
+  // Recheck immediately before creating a shared option.
+  const existing=await sb.from(table).select('*').eq('name',name);
+  if(existing.error)throw new Error(name+'の確認に失敗しました：'+existing.error.message);
+  if(existing.data?.length){masters[table].push(...existing.data);continue;}
+  const created=await sb.from(table).insert({name}).select('*');
+  if(created.error)throw new Error(name+'の追加に失敗しました：'+created.error.message);
+  masters[table].push(...(created.data||[]));
+ }
+}
+
 boot();
 </script>
 </body>
 </html>
+
 
 
 
